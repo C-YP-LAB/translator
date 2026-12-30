@@ -1,0 +1,38 @@
+{
+  "name": "floating-translator",
+  "version": "1.0.0",
+  "description": "桌面悬浮翻译器：全屏翻译 / 划词翻译 / 选区翻译",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win zip",
+    "dist:portable": "electron-builder --win portable"
+  },
+  "dependencies": {
+    "@tesseract.js-data/chi_sim": "^1.0.0",
+    "@tesseract.js-data/eng": "^1.0.0",
+    "tesseract.js": "^5.1.1"
+  },
+  "devDependencies": {
+    "electron": "^31.0.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.fyq.floatingtranslator",
+    "productName": "FloatingTranslator",
+    "directories": {
+      "output": "dist"
+    },
+    "asarUnpack": [
+      "node_modules/@tesseract.js-data/**"
+    ],
+    "win": {
+      "target": [
+        "zip"
+      ]
+    },
+    "portable": {
+      "artifactName": "FloatingTranslator-${version}.exe"
+    }
+  }
+}

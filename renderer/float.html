@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>悬浮翻译 · 浮球</title>
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%;
+      background: transparent; overflow: hidden; }
+    body { display: flex; align-items: center; justify-content: center; }
+    #ball {
+      position: relative;
+      width: 44px; height: 44px; border-radius: 50%;
+      background: radial-gradient(circle at 30% 30%, #3a3f4b, #23272f);
+      color: #cfd6e4; font-size: 18px; font-weight: 700; letter-spacing: 1px;
+      user-select: none; cursor: grab; display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 2px 12px rgba(0,0,0,.5);
+      transition: background .25s, box-shadow .25s, color .25s;
+    }
+    #ball:active { cursor: grabbing; }
+    /* 启用状态：右下角绿色指示灯 */
+    #ball::after {
+      content: ''; position: absolute; right: 1px; bottom: 1px;
+      width: 11px; height: 11px; border-radius: 50%;
+      background: #8a93a5; border: 2px solid rgba(15,18,26,.9);
+      transition: background .25s, box-shadow .25s;
+      z-index: 3;
+    }
+    #ball.on::after { background: #2ee6a8; box-shadow: 0 0 8px rgba(46,230,168,.95); }
+    /* 自定义头像图片：形状跟随图片，不填充背景、不强制圆形 */
+    #ballImg {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      object-fit: contain; border-radius: 0; pointer-events: none; z-index: 2;
+    }
+    #ball.has-img {
+      border-radius: 0;
+      background: transparent !important; /* 图片模式强制透明，覆盖主题渐变背景 */
+      box-shadow: none;
+    }
+    #ball.has-img #ballText { display: none; }
+    #ball.has-img::after { display: none; } /* 图片模式隐藏指示灯圆点，保持形状纯净 */
+    /* 悬浮球样式主题 */
+    #ball.st-leaf   { background: radial-gradient(circle at 30% 30%, #7be495, #1a7f4f); color: #03281a; }
+    #ball.st-ocean  { background: radial-gradient(circle at 30% 30%, #7cc7ff, #1660b8); color: #eaf5ff; }
+    #ball.st-sunset { background: radial-gradient(circle at 30% 30%, #ffb37c, #d95a2b); color: #2b0f02; }
+    #ball.st-candy  { background: radial-gradient(circle at 30% 30%, #ff9ecf, #c24d9b); color: #3b0728; }
+    #ball.st-ghost  { background: radial-gradient(circle at 30% 30%, #b48aff, #4c2b8f); color: #f0eaff; }
+    /* 彩蛋：彩虹旋转 + 弹跳 */
+    #ball.egg {
+      background: linear-gradient(135deg, #ff5f6d, #ffc371, #6a11cb, #2575fc, #2ee6a8, #ff5f6d) !important;
+      background-size: 400% 400% !important;
+      color: #fff;
+      animation: eggDance 1.6s ease-in-out infinite;
+    }
+    #ball.egg #ballImg { display: none; }
+    @keyframes eggDance {
+      0%   { transform: rotate(0deg)   scale(1);    background-position: 0% 50%;   }
+      25%  { transform: rotate(90deg)  scale(1.18) translateY(-6px); background-position: 100% 50%; }
+      50%  { transform: rotate(180deg) scale(1);    background-position: 0% 50%;   }
+      75%  { transform: rotate(270deg) scale(1.18) translateY(-6px); background-position: 100% 50%; }
+      100% { transform: rotate(360deg) scale(1);    background-position: 0% 50%;   }
+    }
+    /* 彩蛋：光晕脉冲 */
+    #ball.egg::before {
+      content: ''; position: absolute; inset: -3px; border-radius: 50%;
+      animation: eggGlow 0.8s ease-in-out infinite; z-index: 1;
+    }
+    @keyframes eggGlow {
+      0%, 100% { box-shadow: 0 0 8px rgba(255,95,150,.55); }
+      50%      { box-shadow: 0 0 26px rgba(90,190,255,.95); }
+    }
+  </style>
+</head>
+<body>
+  <div id="ball">
+    <img id="ballImg" style="display:none">
+    <span id="ballText">译</span>
+  </div>
+  <script>
+    const ball = document.getElementById('ball');
+    const ballImg = document.getElementById('ballImg');
+    const ballText = document.getElementById('ballText');
+    const STYLES = ['default', 'leaf', 'ocean', 'sunset', 'candy', 'ghost'];
+    const EGG_EMOJIS = ['🎉', '✨', '🌈', '🍀', '💫', '🦄', '🍭', '⭐', '🎈', '🍬', '🍩', '🌻', '🐱', '🐼', '🌸', '💎', '🚀', '🍉'];
+    const ORIG_TEXT = '译';
+    let dragging = false, sx = 0, sy = 0, moved = false, on = false, hasImg = false;
+    let imgW = 0, imgH = 0;
+    let holdTimer = null, eggReset = null, slotTimer = null, eggTriggered = false;
+
+    function onPointerDown(e) {
+      if (e.button !== 0) return; // 只处理左键，右键交给菜单
+      dragging = true; moved = false; sx = e.screenX; sy = e.screenY;
+      eggTriggered = false;
+      clearTimeout(holdTimer);
+      holdTimer = setTimeout(triggerEgg, 3000); // 彩蛋：长按 3 秒不放
+    }
+    function onPointerMove(e) {
+      if (!dragging) return;
+      const dx = e.screenX - sx, dy = e.screenY - sy;
+      if (Math.abs(dx) + Math.abs(dy) > 3) {
+        if (!moved) { moved = true; clearTimeout(holdTimer); }
+      }
+      if (moved) { window.api.send('ball:drag', { dx, dy }); sx = e.screenX; sy = e.screenY; }
+    }
+    function onPointerUp() {
+      if (!dragging) return;
+      dragging = false;
+      clearTimeout(holdTimer);
+      if (!moved && !eggTriggered) window.api.send('ball:click');
+      eggTriggered = false;
+    }
+    function applyImg() {
+      ball.classList.toggle('has-img', hasImg);
+      ballImg.style.display = hasImg ? 'block' : 'none';
+      ballText.style.display = hasImg ? 'none' : '';
+      if (hasImg) {
+        ball.style.width = imgW + 'px';
+        ball.style.height = imgH + 'px';
+      } else {
+        ball.style.width = '';
+        ball.style.height = '';
+      }
+      ballText.textContent = ORIG_TEXT;
+    }
+    function triggerEgg() {
+      eggTriggered = true;
+      ball.classList.add('egg');
+      // 彩蛋期间临时恢复圆形小球，避免大图片窗口旋转成方块
+      ball.classList.remove('has-img');
+      ballImg.style.display = 'none';
+      ballText.style.display = '';
+      ball.style.width = '';
+      ball.style.height = '';
+      // 老虎机式 emoji 快速轮换
+      let ticks = 0;
+      clearInterval(slotTimer);
+      slotTimer = setInterval(() => {
+        ballText.textContent = EGG_EMOJIS[Math.floor(Math.random() * EGG_EMOJIS.length)];
+        if (++ticks >= 16) {
+          clearInterval(slotTimer);
+          clearTimeout(eggReset);
+          eggReset = setTimeout(finishEgg, 700);
+        }
+      }, 90);
+    }
+    function finishEgg() {
+      ball.classList.remove('egg');
+      applyImg();
+    }
+
+    ball.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('mousemove', onPointerMove);
+    window.addEventListener('mouseup', onPointerUp);
+    ball.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      clearTimeout(holdTimer);
+      window.api.send('ball:menu');
+    });
+
+    window.api.on('ball:enabled', (v) => { on = !!v; ball.classList.toggle('on', on); });
+    window.api.on('ball:style', (code) => {
+      ball.classList.remove('st-default', 'st-leaf', 'st-ocean', 'st-sunset', 'st-candy', 'st-ghost');
+      const c = STYLES.indexOf(code) >= 0 ? code : 'default';
+      if (c !== 'default') ball.classList.add('st-' + c);
+    });
+    window.api.on('ball:image', (data) => {
+      if (data && data.url) {
+        hasImg = true;
+        imgW = data.w || 44;
+        imgH = data.h || 44;
+        ballImg.src = data.url;
+        ballImg.onerror = () => { hasImg = false; applyImg(); };
+        applyImg();
+      } else {
+        hasImg = false;
+        imgW = 0;
+        imgH = 0;
+        ballImg.removeAttribute('src');
+        applyImg();
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>翻译结果</title>
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background-repeat: no-repeat; background-position: center;
+      font-family: "Microsoft YaHei", "PingFang SC", sans-serif; }
+    .box {
+      position: absolute; box-sizing: border-box; color: #fff; background: rgba(8,12,20,.62);
+      border-left: 3px solid #2ee6a8; border-radius: 4px; padding: 2px 6px;
+      line-height: 1.35; text-shadow: 0 1px 3px rgba(0,0,0,.8); word-break: break-all;
+      overflow: hidden; cursor: default;
+    }
+    .box.failed { border-left-color: #c4503a; color: #e2c9a0; font-style: italic; }
+    .box.pending { animation: pendingPulse 1.2s ease-in-out infinite; }
+    @keyframes pendingPulse {
+      0%, 100% { box-shadow: 0 0 0 rgba(46,230,168,0); border-left-color: #2ee6a8; }
+      50% { box-shadow: 0 0 10px rgba(46,230,168,.6); border-left-color: #7fffd4; }
+    }
+    #bar {
+      position: fixed; right: 10px; top: 10px; display: flex; gap: 8px; z-index: 9;
+      background: rgba(15,18,26,.92); border-radius: 8px; padding: 6px 10px;
+      box-shadow: 0 4px 16px rgba(0,0,0,.4); align-items: center;
+    }
+    #bar .ttl { color: #7febc2; font-size: 12px; }
+    #bar select { background: rgba(255,255,255,.1); color: #e8ecf3; border: 1px solid rgba(255,255,255,.18);
+      border-radius: 6px; padding: 3px 4px; font-size: 12px; outline: none; cursor: pointer; }
+    #bar button { border: 0; border-radius: 6px; padding: 5px 10px; font-size: 12px;
+      cursor: pointer; color: #fff; background: #2b3040; }
+    #bar button:hover { background: #3a4150; }
+    #bar button.close { background: #c4503a; }
+    #bar button.close:hover { background: #d85a42; }
+    /* 选区翻译窗口较小时，工具栏自动紧凑，避免遮挡译文 */
+    body.small #bar { right: 4px; top: 4px; gap: 4px; padding: 3px 6px; }
+    body.small #bar .ttl, body.small #bar select, body.small #bar button { font-size: 10px; }
+    body.small #bar select { padding: 1px 2px; }
+    body.small #bar button { padding: 2px 6px; }
+    body.small #hint { display: none; }
+    body.small #msg { font-size: 13px; padding: 8px 14px; }
+    #msg {
+      position: fixed; left: 50%; top: 50%; transform: translate(-50%,-50%);
+      color: #dfe6f0; font-size: 20px; background: rgba(15,18,26,.92);
+      padding: 18px 30px; border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.5); z-index: 10;
+    }
+    #hint { position: fixed; left: 12px; bottom: 10px; color: rgba(255,255,255,.55);
+      font-size: 12px; z-index: 9; pointer-events: none; }
+  </style>
+</head>
+<body>
+  <div id="bar">
+    <span class="ttl">译成</span>
+    <select id="langSel"></select>
+    <button id="btn-toggle">看原文</button>
+    <button class="close" id="btn-close">关闭 (Esc)</button>
+  </div>
+  <div id="hint">绿色竖条为译文位置，Esc 或点击空白处关闭</div>
+  <div id="liveHint">Esc 退出实时翻译</div>
+  <div id="msg" style="display:none"></div>
+  <div id="boxes"></div>
+  <script src="service.js"></script>
+  <script>
+    const boxes = document.getElementById('boxes');
+    const msg = document.getElementById('msg');
+    const btnToggle = document.getElementById('btn-toggle');
+    const langSel = document.getElementById('langSel');
+    let cfg = null;
+    let curLines = [], curTranslated = [], mode = 'translated';
+    let isLive = false;
+
+    (window.TARGET_LANGS || []).forEach((l) => {
+      const o = document.createElement('option');
+      o.value = l.code; o.textContent = l.name;
+      langSel.appendChild(o);
+    });
+
+    function showMsg(t) { if (isLive) return; msg.style.display = 'block'; msg.textContent = t; }
+    function close() { window.api.send('overlay:close'); }
+
+    function renderBoxes() {
+      boxes.innerHTML = '';
+      curLines.forEach((l, i) => {
+        const b = document.createElement('div');
+        b.className = 'box';
+        b.style.left = (l.x0 / cfg.imgW * 100) + '%';
+        b.style.top = (l.y0 / cfg.imgH * 100) + '%';
+        b.style.width = Math.max(2, ((l.x1 - l.x0) / cfg.imgW * 100)) + '%';
+        const fs = Math.min(20, Math.max(11, (l.y1 - l.y0) / cfg.imgH * cfg.winH * 0.5));
+        b.style.fontSize = fs + 'px';
+        b.style.minHeight = (fs * 1.35) + 'px';
+        b.title = l.text;
+        if (mode === 'translated' && curTranslated[i]) {
+          b.textContent = curTranslated[i];
+        } else {
+          b.textContent = l.text;
+          if (mode === 'translated' && !isLive) b.classList.add('failed');
+        }
+        boxes.appendChild(b);
+      });
+      btnToggle.textContent = mode === 'translated' ? '看原文' : '看译文';
+    }
+
+    async function translateNow() {
+      if (!curLines.length) return;
+      showMsg('翻译中…');
+      boxes.querySelectorAll('.box').forEach((b) => b.classList.add('pending'));
+      const to = langSel.value || 'zh-CN';
+      const translated = await window.translateLines(curLines.map((l) => l.text), 16, to);
+      curTranslated = translated;
+      mode = 'translated';
+      renderBoxes();
+      const fail = translated.filter((x) => !x).length;
+      if (fail) showMsg('有 ' + fail + ' 处未翻译成功（可能网络受限）');
+      else msg.style.display = 'none';
+    }
+
+    function startLines(lines) {
+      curLines = lines;
+      curTranslated = [];
+      mode = 'translated';
+      renderBoxes();
+      translateNow();
+    }
+
+    window.api.on('overlay:show', async (c) => {
+      cfg = c;
+      isLive = !!c.live;
+      document.body.classList.toggle('live', isLive);
+      document.body.classList.toggle('small', isLive || (c.winW || 0) < 360);
+      if (isLive) {
+        // 实时模式：透明背景，露出下方正在操作的内容
+        document.body.style.backgroundImage = 'none';
+        document.body.style.backgroundSize = 'auto';
+      } else {
+        document.body.style.backgroundImage = 'url(' + c.dataUrl + ')';
+        document.body.style.backgroundSize = '100% 100%';
+      }
+      boxes.innerHTML = '';
+      msg.style.display = 'none';
+      curLines = []; curTranslated = [];
+      const defTo = await window.getDefaultTo();
+      if (langSel.value !== defTo) langSel.value = defTo;
+      const lines = (c.lines || []).filter((l) => l.text && l.text.trim());
+      if (!lines.length) { if (!isLive) showMsg('识别中…'); return; }
+      startLines(lines);
+    });
+
+    window.api.on('overlay:ocr-done', ({ lines }) => {
+      const ls = (lines || []).filter((l) => l.text && l.text.trim());
+      if (!ls.length) { showMsg('未检测到文字'); return; }
+      startLines(ls);
+    });
+
+    langSel.addEventListener('change', () => { if (curLines.length) translateNow(); });
+    btnToggle.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!curLines.length) return;
+      mode = mode === 'translated' ? 'original' : 'translated';
+      renderBoxes();
+    });
+    document.getElementById('btn-close').addEventListener('click', (e) => { e.stopPropagation(); close(); });
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.box') && !e.target.closest('#bar')) close();
+    });
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+  </script>
+</body>
+</html>

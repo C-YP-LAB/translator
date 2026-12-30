@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>选区翻译</title>
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: transparent; user-select: none; cursor: crosshair; }
+    canvas { display: block; width: 100%; height: 100%; }
+    #hint {
+      position: fixed; left: 50%; transform: translateX(-50%); bottom: 28px;
+      background: rgba(15,18,26,.85); color: #dfe6f0; font: 13px "Microsoft YaHei", sans-serif;
+      padding: 8px 16px; border-radius: 8px; pointer-events: none;
+      box-shadow: 0 4px 16px rgba(0,0,0,.4);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div id="hint">按住鼠标拖拽框选要翻译的区域，松开即翻译 · Esc 取消</div>
+  <script>
+    const c = document.getElementById('c');
+    const ctx = c.getContext('2d');
+    let img = null, drawing = false, start = null, end = null;
+
+    function fit() {
+      c.width = window.innerWidth; c.height = window.innerHeight;
+      redraw();
+    }
+    function redraw() {
+      ctx.clearRect(0, 0, c.width, c.height);
+      if (img) {
+        ctx.drawImage(img, 0, 0, c.width, c.height);       // 底层截图
+        ctx.fillStyle = 'rgba(0,0,0,.35)';                 // 压暗
+        ctx.fillRect(0, 0, c.width, c.height);
+      }
+      if (drawing && start && end) {
+        const x = Math.min(start.x, end.x), y = Math.min(start.y, end.y);
+        const w = Math.abs(end.x - start.x), h = Math.abs(end.y - start.y);
+        ctx.clearRect(x, y, w, h);                          // 框选区域恢复亮图
+        ctx.strokeStyle = '#2ee6a8'; ctx.lineWidth = 2;
+        ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+      }
+    }
+
+    window.api.on('cap:init', ({ dataUrl }) => {
+      const im = new Image();
+      im.onload = () => { img = im; fit(); };
+      im.src = dataUrl;
+    });
+
+    c.addEventListener('mousedown', (e) => {
+      drawing = true; start = { x: e.offsetX, y: e.offsetY }; end = { ...start };
+    });
+    c.addEventListener('mousemove', (e) => {
+      if (!drawing) return;
+      end = { x: e.offsetX, y: e.offsetY };
+      redraw();
+    });
+    c.addEventListener('mouseup', (e) => {
+      if (!drawing) return;
+      drawing = false;
+      const x = Math.min(start.x, end.x), y = Math.min(start.y, end.y);
+      const w = Math.abs(end.x - start.x), h = Math.abs(end.y - start.y);
+      if (w > 12 && h > 12) {
+        window.api.send('cap:rect', { x, y, width: w, height: h });
+      } else {
+        redraw();
+      }
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') window.api.send('cap:cancel');
+    });
+    window.addEventListener('resize', fit);
+  </script>
+</body>
+</html>
